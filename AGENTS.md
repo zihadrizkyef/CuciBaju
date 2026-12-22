@@ -12,6 +12,7 @@ App Android (Kotlin + Compose) pengingat langkah mencuci untuk mesin cuci 2 tabu
 - Teks UI Bahasa Indonesia dan sependek mungkin ("Isi air", "Cuci", "Lanjut").
 - UI harus terasa ringkas dan modern: tampilkan 4 tahap (Cuci, Bilas, Pewangi, Kering), detail langkah hanya kalau kartu dibuka.
 - Proses bisa dimulai dari tahap atau langkah mana saja.
+- Nada alarm bisa dipilih. Suara channel notifikasi tidak bisa diubah, jadi tiap nada memakai channel sendiri (`alarmChannel` di `Engine.kt`).
 - "Matikan" menghentikan bunyi tanpa pindah langkah; "Lanjut" yang memindahkan.
 - Selama belum dimatikan atau dilanjutkan, alarm mengingatkan ulang tiap 1 menit.
 
@@ -25,6 +26,9 @@ App Android (Kotlin + Compose) pengingat langkah mencuci untuk mesin cuci 2 tabu
 ./gradlew assembleDebug
 ```
 Belum ada unit test. Tes manual: set satu langkah 1 menit, mulai, swipe app dari recents, pastikan alarm bunyi, lalu coba "Matikan" dan "Lanjut".
+
+## Git
+Setiap perubahan selalu langsung di-commit dan di-push, tanpa menunggu diminta.
 
 ## Rilis
 Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts`, build, lalu `gh release create vX.Y` dengan APK `CuciBaju-vX.Y.apk`. APK ditandatangani debug key; ganti key berarti pengguna harus uninstall dulu.

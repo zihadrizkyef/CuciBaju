@@ -8,13 +8,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.zihadrizkyef.cucibaju.Store.endAt
 import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
 import com.zihadrizkyef.cucibaju.Store.silenced
+import com.zihadrizkyef.cucibaju.Store.sound
 
 /**
  * Mesin proses cuci. Semua alarm memakai setAlarmClock: tetap bunyi tepat waktu
@@ -95,7 +97,7 @@ object Engine {
         c.ringing = false
         cancelAlarm(c)
         ensureChannels(c)
-        val n = NotificationCompat.Builder(c, CH_ALARM)
+        val n = NotificationCompat.Builder(c, alarmChannel(c))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("Selesai 🎉")
             .setContentText("Waktunya jemur")
@@ -132,7 +134,7 @@ object Engine {
         val text = if (nextStep != null) "Lanjut: ${nextStep.title}"
         else "Langkah terakhir"
         val open = openApp(c)
-        val n = NotificationCompat.Builder(c, CH_ALARM)
+        val n = NotificationCompat.Builder(c, alarmChannel(c))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("Selesai: ${plan[i].title}")
             .setContentText(text)
@@ -165,16 +167,25 @@ object Engine {
         notifier(c).notify(NOTIF_ID, n)
     }
 
+    /** Suara channel tidak bisa diubah setelah dibuat, jadi tiap nada punya channel sendiri. */
+    private fun alarmChannel(c: Context) = c.sound?.let { "$CH_ALARM:$it" } ?: CH_ALARM
+
+    fun soundUri(c: Context): Uri = c.sound?.let(Uri::parse) ?: Settings.System.DEFAULT_ALARM_ALERT_URI
+
     private fun ensureChannels(c: Context) {
         val nm = notifier(c)
-        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val id = alarmChannel(c)
+        // Buang channel nada lama supaya tidak menumpuk di pengaturan HP.
+        nm.notificationChannels
+            .filter { it.id != id && (it.id == CH_ALARM || it.id.startsWith("$CH_ALARM:")) }
+            .forEach { nm.deleteNotificationChannel(it.id) }
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         nm.createNotificationChannel(
-            NotificationChannel(CH_ALARM, "Alarm langkah cuci", NotificationManager.IMPORTANCE_HIGH).apply {
-                setSound(sound, attrs)
+            NotificationChannel(id, "Alarm langkah cuci", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(soundUri(c), attrs)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 600, 400, 600)
                 setBypassDnd(true)

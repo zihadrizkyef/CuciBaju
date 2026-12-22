@@ -64,6 +64,11 @@ object Store {
         }
     }
 
+    /** URI nada alarm pilihan pengguna; null = nada alarm bawaan HP. */
+    var Context.sound: String?
+        get() = prefs(this).getString("sound", null)
+        set(v) = prefs(this).edit().putString("sound", v).apply()
+
     /** Indeks langkah yang sedang jalan; -1 = tidak ada proses. */
     var Context.index: Int
         get() = prefs(this).getInt("index", -1)

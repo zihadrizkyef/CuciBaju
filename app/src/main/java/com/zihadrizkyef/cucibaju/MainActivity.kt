@@ -2,7 +2,11 @@ package com.zihadrizkyef.cucibaju
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -70,6 +74,7 @@ import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
 import com.zihadrizkyef.cucibaju.Store.silenced
+import com.zihadrizkyef.cucibaju.Store.sound
 import kotlinx.coroutines.delay
 
 private val Deep = Color(0xFF062F3F)
@@ -145,6 +150,16 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
     var open by remember { mutableStateOf<String?>(null) }
     fun save() = Store.savePlan(c, plan.toList())
 
+    var soundName by remember { mutableStateOf(soundName(c)) }
+    val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        @Suppress("DEPRECATION")
+        val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        if (uri != null) { // null = batal
+            c.sound = uri.takeIf { it != Settings.System.DEFAULT_ALARM_ALERT_URI }?.toString()
+            soundName = soundName(c)
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Header("Cuci Baju 🫧", "${plan.sumOf { it.minutes }} mnt")
         LazyColumn(
@@ -187,6 +202,15 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    TextButton({
+                        pickSound.launch(
+                            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, Settings.System.DEFAULT_ALARM_ALERT_URI)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Engine.soundUri(c))
+                        )
+                    }, Modifier.weight(1f, fill = false)) { Text("🔔 $soundName", color = Ocean, maxLines = 1) }
                     TextButton({ plan.clear(); plan.addAll(Store.defaultPlan); save() }) { Text("Reset", color = Color.Gray) }
                 }
             }
@@ -213,6 +237,9 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
         )
     }
 }
+
+private fun soundName(c: Context): String =
+    RingtoneManager.getRingtone(c, Engine.soundUri(c))?.getTitle(c) ?: "Nada"
 
 @Composable
 private fun PlayButton(size: Int, onClick: () -> Unit) {
