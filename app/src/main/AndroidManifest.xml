@@ -38,6 +38,7 @@
                 <action android:name="com.zihadrizkyef.cucibaju.FIRE" />
                 <action android:name="com.zihadrizkyef.cucibaju.NEXT" />
                 <action android:name="com.zihadrizkyef.cucibaju.STOP" />
+                <action android:name="com.zihadrizkyef.cucibaju.SILENCE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>

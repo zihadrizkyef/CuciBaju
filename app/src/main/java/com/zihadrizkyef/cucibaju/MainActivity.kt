@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -69,6 +69,7 @@ import com.zihadrizkyef.cucibaju.Store.endAt
 import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
+import com.zihadrizkyef.cucibaju.Store.silenced
 import kotlinx.coroutines.delay
 
 private val Deep = Color(0xFF062F3F)
@@ -90,6 +91,9 @@ class MainActivity : ComponentActivity() {
 private fun emojiFor(title: String): String {
     val t = title.lowercase()
     return when {
+        t == "cuci" -> "🌀"
+        t == "bilas" -> "🫧"
+        t == "pewangi" -> "🌸"
         "buang" in t -> "🚰"
         "putar" in t || "tuas" in t -> "🌀"
         "kering" in t -> "☀️"
@@ -104,10 +108,11 @@ private fun App(c: Context) {
     var index by remember { mutableIntStateOf(c.index) }
     var ringing by remember { mutableStateOf(c.ringing) }
     var endAt by remember { mutableLongStateOf(c.endAt) }
+    var silenced by remember { mutableStateOf(c.silenced) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            index = c.index; ringing = c.ringing; endAt = c.endAt
+            index = c.index; ringing = c.ringing; endAt = c.endAt; silenced = c.silenced
             now = System.currentTimeMillis()
             delay(500)
         }
@@ -117,7 +122,7 @@ private fun App(c: Context) {
     LaunchedEffect(Unit) { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     Box(Modifier.fillMaxSize().background(Foam)) {
-        if (index < 0) Setup(c) else Running(c, index, ringing, endAt, now)
+        if (index < 0) Setup(c) else Running(c, index, ringing, silenced, endAt, now)
     }
 }
 
@@ -137,42 +142,51 @@ private fun Header(title: String, sub: String, color: Color = Deep) {
 private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
     val plan = remember { mutableStateListOf<Step>().apply { addAll(Store.plan(c)) } }
     var editing by remember { mutableIntStateOf(-1) }
+    var open by remember { mutableStateOf<String?>(null) }
     fun save() = Store.savePlan(c, plan.toList())
 
     Column(Modifier.fillMaxSize()) {
-        Header("Cuci Baju 🫧", "${plan.size} langkah · total ${plan.sumOf { it.minutes }} menit")
+        Header("Cuci Baju 🫧", "${plan.sumOf { it.minutes }} mnt")
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            itemsIndexed(plan) { i, s ->
-                Row(
-                    Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
-                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Foam), contentAlignment = Alignment.Center) {
-                        Text(emojiFor(s.title), fontSize = 22.sp)
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp).clickable { editing = i }) {
-                        Text("Langkah ${i + 1}", fontSize = 11.sp, color = Ocean, fontWeight = FontWeight.Bold)
-                        Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Deep)
-                    }
+            // Satu kartu per tahap; detail langkahnya baru muncul kalau kartu diketuk.
+            items(plan.map { it.group }.distinct()) { group ->
+                val steps = plan.indices.filter { plan[it].group == group }
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp))) {
                     Row(
-                        Modifier.background(Foam, RoundedCornerShape(50)).padding(horizontal = 2.dp),
+                        Modifier.fillMaxWidth().clickable { open = if (open == group) null else group }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Pill("−") { plan[i] = s.copy(minutes = (s.minutes - 1).coerceAtLeast(1)); save() }
-                        Text("${s.minutes} mnt", Modifier.width(52.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Deep)
-                        Pill("+") { plan[i] = s.copy(minutes = (s.minutes + 1).coerceAtMost(999)); save() }
+                        Text(emojiFor(group), fontSize = 30.sp)
+                        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                            Text(group, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Deep)
+                            Text("${steps.sumOf { plan[it].minutes }} mnt ${if (open == group) "▴" else "▾"}", fontSize = 13.sp, color = Color.Gray)
+                        }
+                        PlayButton(48) { save(); Engine.start(c, steps.first()) }
                     }
-                    Pill("✕", Alarm) { plan.removeAt(i); save() }
+                    if (open == group) {
+                        steps.forEach { i ->
+                            val s = plan[i]
+                            Row(Modifier.padding(start = 16.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PlayButton(30) { save(); Engine.start(c, i) }
+                                Text(s.title, Modifier.weight(1f).clickable { editing = i }.padding(horizontal = 12.dp), fontSize = 15.sp, color = Deep)
+                                Pill("−") { plan[i] = s.copy(minutes = (s.minutes - 1).coerceAtLeast(1)); save() }
+                                Text("${s.minutes}", Modifier.width(32.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Deep)
+                                Pill("+") { plan[i] = s.copy(minutes = (s.minutes + 1).coerceAtMost(999)); save() }
+                                Pill("✕", Alarm) { plan.removeAt(i); save() }
+                            }
+                        }
+                        TextButton({ val at = steps.last() + 1; plan.add(at, Step("Langkah baru", 5, group)); save(); editing = at }) {
+                            Text("＋ Tambah", color = Ocean)
+                        }
+                    }
                 }
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    TextButton({ plan.add(Step("Langkah baru", 5)); save(); editing = plan.lastIndex }) { Text("＋ Tambah langkah", color = Ocean) }
                     TextButton({ plan.clear(); plan.addAll(Store.defaultPlan); save() }) { Text("Reset", color = Color.Gray) }
                 }
             }
@@ -184,13 +198,13 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
         Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).fillMaxWidth().height(60.dp),
         shape = RoundedCornerShape(30.dp),
         colors = ButtonDefaults.buttonColors(containerColor = Ocean)
-    ) { Text("Mulai cuci", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+    ) { Text("Mulai dari awal", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 
     if (editing in plan.indices) {
         var text by remember(editing) { mutableStateOf(plan[editing].title) }
         AlertDialog(
             onDismissRequest = { editing = -1 },
-            title = { Text("Nama langkah") },
+            title = { Text("Nama") },
             text = { OutlinedTextField(text, { text = it }, singleLine = true) },
             confirmButton = {
                 TextButton({ plan[editing] = plan[editing].copy(title = text.ifBlank { "Langkah" }); save(); editing = -1 }) { Text("Simpan") }
@@ -201,6 +215,14 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
 }
 
 @Composable
+private fun PlayButton(size: Int, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(Ocean).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Text("▶", fontSize = (size / 3).sp, color = Color.White) }
+}
+
+@Composable
 private fun Pill(label: String, color: Color = Ocean, onClick: () -> Unit) {
     Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, fontSize = 18.sp, color = color, fontWeight = FontWeight.Bold)
@@ -208,7 +230,7 @@ private fun Pill(label: String, color: Color = Ocean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Running(c: Context, index: Int, ringing: Boolean, endAt: Long, now: Long) {
+private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean, endAt: Long, now: Long) {
     val plan = c.runPlan
     val step = plan.getOrNull(index) ?: return
     val total = step.minutes * 60_000L
@@ -217,13 +239,16 @@ private fun Running(c: Context, index: Int, ringing: Boolean, endAt: Long, now: 
     val accent = if (ringing) Alarm else Aqua
 
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        1f, if (ringing) 0.35f else 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "a"
+        1f, if (ringing && !silenced) 0.35f else 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "a"
     )
+
+    val groups = plan.map { it.group }.distinct()
+    val inGroup = plan.indices.filter { plan[it].group == step.group }
 
     Column(Modifier.fillMaxSize()) {
         Header(
-            "Langkah ${index + 1} dari ${plan.size}",
-            if (ringing) "Waktu habis, ayo lanjut!" else "Boleh di-minimize, alarm tetap bunyi",
+            step.group,
+            if (ringing) "Waktu habis" else "${inGroup.indexOf(index) + 1} dari ${inGroup.size}",
             if (ringing) Color(0xFF7A1F1A) else Deep
         )
 
@@ -251,30 +276,37 @@ private fun Running(c: Context, index: Int, ringing: Boolean, endAt: Long, now: 
             textAlign = TextAlign.Center, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Deep
         )
 
-        // Timeline: langkah sekarang tebal, sisanya redup; yang sudah lewat disembunyikan.
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 24.dp)) {
-            itemsIndexed(plan) { i, s ->
-                if (i < index) return@itemsIndexed
-                Row(Modifier.padding(vertical = 5.dp).alpha(if (i == index) 1f else 0.55f), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (i == index) accent else Color(0xFFB7D3DC)))
-                    Spacer(Modifier.width(12.dp))
-                    Text(s.title, Modifier.weight(1f), fontWeight = if (i == index) FontWeight.Bold else FontWeight.Normal, color = Deep, fontSize = 14.sp)
-                    Text("${s.minutes} mnt", fontSize = 12.sp, color = Color.Gray)
+        if (nextStep != null) Text(
+            "Lalu: ${nextStep.title}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray
+        )
+        Spacer(Modifier.weight(1f))
+
+        // Progres per tahap, bukan daftar semua langkah.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val current = groups.indexOf(step.group)
+            groups.forEachIndexed { g, name ->
+                Column(Modifier.weight(1f).alpha(if (g == current) 1f else 0.5f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(if (g <= current) Ocean else Color(0xFFB7D3DC)))
+                    Text(name, fontSize = 12.sp, color = Deep, fontWeight = if (g == current) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }
 
         Column(Modifier.navigationBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (ringing) {
+                if (!silenced) Button(
+                    { Engine.silence(c) }, Modifier.fillMaxWidth().padding(bottom = 10.dp).height(68.dp), shape = RoundedCornerShape(34.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Alarm)
+                ) { Text("Matikan alarm", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                 Button(
                     { Engine.next(c) }, Modifier.fillMaxWidth().height(68.dp), shape = RoundedCornerShape(34.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Go)
-                ) { Text(if (nextStep != null) "Mulai: ${nextStep.title}" else "Selesai semua ✓", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                ) { Text(if (nextStep != null) "Lanjut: ${nextStep.title}" else "Selesai ✓", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             } else {
                 Button(
                     { Engine.next(c) }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(28.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ocean)
-                ) { Text(if (nextStep != null) "Lewati ke langkah berikutnya" else "Selesaikan sekarang", fontWeight = FontWeight.SemiBold) }
+                ) { Text(if (nextStep != null) "Lewati" else "Selesai", fontWeight = FontWeight.SemiBold) }
             }
             TextButton({ Engine.stop(c) }) { Text("Berhenti", color = Color.Gray) }
         }

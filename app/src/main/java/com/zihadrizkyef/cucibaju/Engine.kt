@@ -14,24 +14,27 @@ import com.zihadrizkyef.cucibaju.Store.endAt
 import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
+import com.zihadrizkyef.cucibaju.Store.silenced
 
 /**
  * Mesin proses cuci. Semua alarm memakai setAlarmClock: tetap bunyi tepat waktu
- * walau app di-minimize, layar mati, atau HP dalam Doze, tanpa izin khusus.
+ * walau app di-minimize, layar mati, atau HP dalam Doze.
  */
 object Engine {
     const val ACTION_FIRE = "com.zihadrizkyef.cucibaju.FIRE"
     const val ACTION_NEXT = "com.zihadrizkyef.cucibaju.NEXT"
     const val ACTION_STOP = "com.zihadrizkyef.cucibaju.STOP"
 
+    const val ACTION_SILENCE = "com.zihadrizkyef.cucibaju.SILENCE"
+
     private const val CH_ALARM = "alarm"
     private const val CH_RUN = "run"
     private const val NOTIF_ID = 1
     private const val NAG_MS = 60_000L
 
-    fun start(c: Context) {
+    fun start(c: Context, from: Int = 0) {
         c.runPlan = Store.plan(c)
-        startStep(c, 0)
+        startStep(c, from)
     }
 
     private fun startStep(c: Context, i: Int) {
@@ -39,6 +42,7 @@ object Engine {
         if (i >= plan.size) return finish(c)
         c.index = i
         c.ringing = false
+        c.silenced = false
         c.endAt = System.currentTimeMillis() + plan[i].minutes * 60_000L
         schedule(c, c.endAt)
         showRunning(c)
@@ -47,11 +51,19 @@ object Engine {
     /** Timer habis, atau pengingat ulang selagi belum dikonfirmasi. */
     fun onFire(c: Context) {
         val i = c.index
-        if (i < 0) return
+        if (i < 0 || c.silenced) return
         if (!c.ringing && System.currentTimeMillis() < c.endAt - 1000) return // alarm basi
         c.ringing = true
         schedule(c, System.currentTimeMillis() + NAG_MS)
         showRinging(c)
+    }
+
+    /** Matikan bunyi tanpa pindah langkah; tombol Lanjut tetap ada di notifikasi senyap. */
+    fun silence(c: Context) {
+        if (c.index < 0 || !c.ringing) return
+        c.silenced = true
+        cancelAlarm(c)
+        showWaiting(c)
     }
 
     fun next(c: Context) {
@@ -70,7 +82,8 @@ object Engine {
     /** Dipanggil setelah reboot: alarm hilang, jadi jadwalkan ulang dari status tersimpan. */
     fun restore(c: Context) {
         if (c.index < 0) return
-        if (c.ringing || c.endAt <= System.currentTimeMillis()) onFire(c)
+        if (c.ringing && c.silenced) showWaiting(c)
+        else if (c.ringing || c.endAt <= System.currentTimeMillis()) onFire(c)
         else {
             schedule(c, c.endAt)
             showRunning(c)
@@ -84,8 +97,8 @@ object Engine {
         ensureChannels(c)
         val n = NotificationCompat.Builder(c, CH_ALARM)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Cuci baju selesai 🎉")
-            .setContentText("Semua langkah sudah dikerjakan. Waktunya jemur.")
+            .setContentTitle("Selesai 🎉")
+            .setContentText("Waktunya jemur")
             .setContentIntent(openApp(c))
             .setAutoCancel(true)
             .build()
@@ -99,7 +112,6 @@ object Engine {
         val n = NotificationCompat.Builder(c, CH_RUN)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("${i + 1}/${plan.size}  ${plan[i].title}")
-            .setContentText("Sisa waktu sampai alarm")
             .setWhen(c.endAt)
             .setShowWhen(true)
             .setUsesChronometer(true)
@@ -117,8 +129,8 @@ object Engine {
         val plan = c.runPlan
         val i = c.index
         val nextStep = plan.getOrNull(i + 1)
-        val text = if (nextStep != null) "Berikutnya: ${nextStep.title} (${nextStep.minutes} mnt)"
-        else "Ini langkah terakhir"
+        val text = if (nextStep != null) "Lanjut: ${nextStep.title}"
+        else "Langkah terakhir"
         val open = openApp(c)
         val n = NotificationCompat.Builder(c, CH_ALARM)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
@@ -129,9 +141,27 @@ object Engine {
             .setOngoing(true)
             .setContentIntent(open)
             .setFullScreenIntent(open, true)
-            .addAction(0, if (nextStep != null) "Mulai berikutnya" else "Selesai semua", broadcast(c, ACTION_NEXT, 1))
+            .addAction(0, "Matikan", broadcast(c, ACTION_SILENCE, 3))
+            .addAction(0, if (nextStep != null) "Lanjut" else "Selesai", broadcast(c, ACTION_NEXT, 1))
             .build()
         n.flags = n.flags or Notification.FLAG_INSISTENT // suara berulang sampai dikonfirmasi
+        notifier(c).notify(NOTIF_ID, n)
+    }
+
+    private fun showWaiting(c: Context) {
+        ensureChannels(c)
+        val plan = c.runPlan
+        val i = c.index
+        val nextStep = plan.getOrNull(i + 1)
+        val n = NotificationCompat.Builder(c, CH_RUN)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Selesai: ${plan[i].title}")
+            .setContentText(if (nextStep != null) "Lanjut: ${nextStep.title}" else "Langkah terakhir")
+            .setOngoing(true)
+            .setContentIntent(openApp(c))
+            .addAction(0, if (nextStep != null) "Lanjut" else "Selesai", broadcast(c, ACTION_NEXT, 1))
+            .build()
+        notifier(c).cancel(NOTIF_ID) // hentikan dulu bunyi notifikasi alarm
         notifier(c).notify(NOTIF_ID, n)
     }
 

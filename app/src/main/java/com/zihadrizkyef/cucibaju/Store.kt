@@ -4,38 +4,64 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Step(val title: String, val minutes: Int)
+data class Step(val title: String, val minutes: Int, val group: String)
 
 /** Rencana cuci + status proses yang sedang berjalan, disimpan di SharedPreferences. */
 object Store {
     val defaultPlan = listOf(
-        Step("Isi air cuci, tunggu penuh", 5),
-        Step("Putar tuas cuci", 15),
-        Step("Buang air cuci", 3),
-        Step("Isi air bilas, tunggu penuh", 5),
-        Step("Putar tuas bilas", 5),
-        Step("Buang air bilas", 3),
-        Step("Isi air pewangi, tunggu penuh", 5),
-        Step("Putar tuas pewangi", 5),
-        Step("Keringkan bagian 1", 5),
-        Step("Keringkan bagian 2", 5),
+        Step("Isi air", 5, "Cuci"),
+        Step("Cuci", 15, "Cuci"),
+        Step("Buang air", 3, "Cuci"),
+        Step("Isi air", 5, "Bilas"),
+        Step("Bilas", 5, "Bilas"),
+        Step("Buang air", 3, "Bilas"),
+        Step("Isi air", 5, "Pewangi"),
+        Step("Pewangi", 5, "Pewangi"),
+        Step("Kering 1", 5, "Kering"),
+        Step("Kering 2", 5, "Kering"),
+    )
+
+    /** Nama bawaan versi lama, diganti saat dibaca supaya menit yang sudah diatur tidak hilang. */
+    private val oldNames = mapOf(
+        "Isi air cuci, tunggu penuh" to "Isi air",
+        "Isi air cuci" to "Isi air",
+        "Putar tuas cuci" to "Cuci",
+        "Buang air cuci" to "Buang air",
+        "Isi air bilas, tunggu penuh" to "Isi air",
+        "Isi air bilas" to "Isi air",
+        "Putar tuas bilas" to "Bilas",
+        "Buang air bilas" to "Buang air",
+        "Isi air pewangi, tunggu penuh" to "Isi air",
+        "Isi air pewangi" to "Isi air",
+        "Putar tuas pewangi" to "Pewangi",
+        "Keringkan bagian 1" to "Kering 1",
+        "Keringkan bagian 2" to "Kering 2",
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences("cucibaju", Context.MODE_PRIVATE)
 
-    fun plan(c: Context): List<Step> {
-        val raw = prefs(c).getString("plan", null) ?: return defaultPlan
-        val arr = JSONArray(raw)
-        return List(arr.length()) {
-            val o = arr.getJSONObject(it)
-            Step(o.getString("t"), o.getInt("m"))
-        }
+    fun plan(c: Context): List<Step> = prefs(c).getString("plan", null)?.let(::decode) ?: defaultPlan
+
+    fun savePlan(c: Context, plan: List<Step>) = prefs(c).edit().putString("plan", encode(plan)).apply()
+
+    private fun encode(plan: List<Step>): String {
+        val arr = JSONArray()
+        plan.forEach { arr.put(JSONObject().put("t", it.title).put("m", it.minutes).put("g", it.group)) }
+        return arr.toString()
     }
 
-    fun savePlan(c: Context, plan: List<Step>) {
-        val arr = JSONArray()
-        plan.forEach { arr.put(JSONObject().put("t", it.title).put("m", it.minutes)) }
-        prefs(c).edit().putString("plan", arr.toString()).apply()
+    private fun decode(raw: String): List<Step> {
+        val arr = JSONArray(raw)
+        var group = "Cuci"
+        return List(arr.length()) {
+            val o = arr.getJSONObject(it)
+            val title = o.getString("t")
+            // Data versi lama belum punya tahap: tebak dari nama, selain itu ikut langkah sebelumnya.
+            group = o.optString("g").ifEmpty {
+                listOf("Bilas", "Pewangi", "Kering").firstOrNull { g -> title.contains(g, ignoreCase = true) } ?: group
+            }
+            Step(oldNames[title] ?: title, o.getInt("m"), group)
+        }
     }
 
     /** Indeks langkah yang sedang jalan; -1 = tidak ada proses. */
@@ -53,19 +79,13 @@ object Store {
         get() = prefs(this).getBoolean("ringing", false)
         set(v) = prefs(this).edit().putBoolean("ringing", v).apply()
 
+    /** True kalau alarm sudah dimatikan tapi belum lanjut ke langkah berikutnya. */
+    var Context.silenced: Boolean
+        get() = prefs(this).getBoolean("silenced", false)
+        set(v) = prefs(this).edit().putBoolean("silenced", v).apply()
+
     /** Salinan rencana yang dibekukan saat proses dimulai, supaya edit tidak mengacaukan proses berjalan. */
     var Context.runPlan: List<Step>
-        get() {
-            val raw = prefs(this).getString("runPlan", null) ?: return emptyList()
-            val arr = JSONArray(raw)
-            return List(arr.length()) {
-                val o = arr.getJSONObject(it)
-                Step(o.getString("t"), o.getInt("m"))
-            }
-        }
-        set(v) {
-            val arr = JSONArray()
-            v.forEach { arr.put(JSONObject().put("t", it.title).put("m", it.minutes)) }
-            prefs(this).edit().putString("runPlan", arr.toString()).apply()
-        }
+        get() = prefs(this).getString("runPlan", null)?.let(::decode) ?: emptyList()
+        set(v) = prefs(this).edit().putString("runPlan", encode(v)).apply()
 }
