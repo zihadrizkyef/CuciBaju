@@ -12,6 +12,8 @@ App Android (Kotlin + Compose) pengingat langkah mencuci untuk mesin cuci 2 tabu
 - Teks UI Bahasa Indonesia dan sependek mungkin ("Isi air", "Cuci", "Lanjut").
 - UI harus terasa ringkas dan modern: tampilkan 4 tahap (Cuci, Bilas, Pewangi, Kering), detail langkah hanya kalau kartu dibuka.
 - Proses bisa dimulai dari tahap atau langkah mana saja.
+- "Isi air" (bawaan 4 mnt) dan "Buang air" (15 mnt) berlaku sama di semua tahap: diatur sekali, dikenali dari nama langkah (`Store.withWater`).
+- "−1 mnt" / "+1 mnt" saat proses jalan hanya mengubah timer itu, bukan rencana tersimpan. Saat alarm bunyi, "+1 mnt" menghitung mundur lagi.
 - Nada alarm bisa dipilih. Suara channel notifikasi tidak bisa diubah, jadi tiap nada memakai channel sendiri (`alarmChannel` di `Engine.kt`).
 - "Matikan" menghentikan bunyi tanpa pindah langkah; "Lanjut" yang memindahkan.
 - Selama belum dimatikan atau dilanjutkan, alarm mengingatkan ulang tiap 1 menit.

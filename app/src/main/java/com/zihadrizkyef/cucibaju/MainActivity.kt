@@ -3,13 +3,16 @@ package com.zihadrizkyef.cucibaju
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -69,7 +72,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zihadrizkyef.cucibaju.Store.drain
 import com.zihadrizkyef.cucibaju.Store.endAt
+import com.zihadrizkyef.cucibaju.Store.fill
 import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
@@ -87,6 +92,11 @@ private val Go = Color(0xFF1FB36B)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Header gelap digambar sampai belakang status bar, jadi ikonnya selalu putih.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Ocean, background = Foam)) { App(this) }
         }
@@ -149,6 +159,14 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
     var editing by remember { mutableIntStateOf(-1) }
     var open by remember { mutableStateOf<String?>(null) }
     fun save() = Store.savePlan(c, plan.toList())
+    var fill by remember { mutableIntStateOf(c.fill) }
+    var drain by remember { mutableIntStateOf(c.drain) }
+    fun setWater(newFill: Int, newDrain: Int) {
+        fill = newFill.coerceIn(1, 999); drain = newDrain.coerceIn(1, 999)
+        c.fill = fill; c.drain = drain
+        plan.indices.forEach { plan[it] = Store.withWater(c, plan[it]) }
+        save()
+    }
 
     var soundName by remember { mutableStateOf(soundName(c)) }
     val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -167,6 +185,13 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
             contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Isi dan buang air cukup diatur sekali, berlaku di semua tahap.
+            item {
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)) {
+                    WaterRow(Store.FILL, fill) { setWater(it, drain) }
+                    WaterRow(Store.DRAIN, drain) { setWater(fill, it) }
+                }
+            }
             // Satu kartu per tahap; detail langkahnya baru muncul kalau kartu diketuk.
             items(plan.map { it.group }.distinct()) { group ->
                 val steps = plan.indices.filter { plan[it].group == group }
@@ -188,9 +213,12 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
                             Row(Modifier.padding(start = 16.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 PlayButton(30) { save(); Engine.start(c, i) }
                                 Text(s.title, Modifier.weight(1f).clickable { editing = i }.padding(horizontal = 12.dp), fontSize = 15.sp, color = Deep)
-                                Pill("−") { plan[i] = s.copy(minutes = (s.minutes - 1).coerceAtLeast(1)); save() }
-                                Text("${s.minutes}", Modifier.width(32.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Deep)
-                                Pill("+") { plan[i] = s.copy(minutes = (s.minutes + 1).coerceAtMost(999)); save() }
+                                if (Store.isWater(s)) Text("${s.minutes} mnt", Modifier.width(104.dp), textAlign = TextAlign.Center, fontSize = 14.sp, color = Color.Gray)
+                                else {
+                                    Pill("−") { plan[i] = s.copy(minutes = (s.minutes - 1).coerceAtLeast(1)); save() }
+                                    Text("${s.minutes}", Modifier.width(32.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Deep)
+                                    Pill("+") { plan[i] = s.copy(minutes = (s.minutes + 1).coerceAtMost(999)); save() }
+                                }
                                 Pill("✕", Alarm) { plan.removeAt(i); save() }
                             }
                         }
@@ -211,7 +239,7 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
                                 .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Engine.soundUri(c))
                         )
                     }, Modifier.weight(1f, fill = false)) { Text("🔔 $soundName", color = Ocean, maxLines = 1) }
-                    TextButton({ plan.clear(); plan.addAll(Store.defaultPlan); save() }) { Text("Reset", color = Color.Gray) }
+                    TextButton({ plan.clear(); plan.addAll(Store.defaultPlan); setWater(Store.DEFAULT_FILL, Store.DEFAULT_DRAIN) }) { Text("Reset", color = Color.Gray) }
                 }
             }
         }
@@ -231,7 +259,7 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
             title = { Text("Nama") },
             text = { OutlinedTextField(text, { text = it }, singleLine = true) },
             confirmButton = {
-                TextButton({ plan[editing] = plan[editing].copy(title = text.ifBlank { "Langkah" }); save(); editing = -1 }) { Text("Simpan") }
+                TextButton({ plan[editing] = Store.withWater(c, plan[editing].copy(title = text.ifBlank { "Langkah" })); save(); editing = -1 }) { Text("Simpan") }
             },
             dismissButton = { TextButton({ editing = -1 }) { Text("Batal") } }
         )
@@ -240,6 +268,18 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
 
 private fun soundName(c: Context): String =
     RingtoneManager.getRingtone(c, Engine.soundUri(c))?.getTitle(c) ?: "Nada"
+
+@Composable
+private fun WaterRow(title: String, minutes: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(emojiFor(title), fontSize = 18.sp)
+        Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Deep)
+        Pill("−") { onChange(minutes - 1) }
+        Text("$minutes", Modifier.width(32.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Deep)
+        Pill("+") { onChange(minutes + 1) }
+        Spacer(Modifier.width(36.dp)) // sejajar dengan kolom ✕ di kartu tahap
+    }
+}
 
 @Composable
 private fun PlayButton(size: Int, onClick: () -> Unit) {
@@ -279,14 +319,14 @@ private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean,
             if (ringing) Color(0xFF7A1F1A) else Deep
         )
 
-        Box(Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxWidth(0.68f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth(0.62f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val w = 18.dp.toPx()
                     val inset = Offset(w / 2, w / 2)
                     val sz = Size(size.width - w, size.height - w)
                     drawArc(Color(0xFFDCEEF4), 0f, 360f, false, inset, sz, style = Stroke(w))
-                    val frac = if (ringing) 1f else 1f - left.toFloat() / total
+                    val frac = if (ringing) 1f else (1f - left.toFloat() / total).coerceIn(0f, 1f)
                     drawArc(accent.copy(alpha = pulse), -90f, 360f * frac, false, inset, sz, style = Stroke(w, cap = StrokeCap.Round))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -306,6 +346,10 @@ private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean,
         if (nextStep != null) Text(
             "Lalu: ${nextStep.title}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray
         )
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
+            if (!ringing) AdjustButton("−1 mnt") { Engine.adjust(c, -1) }
+            AdjustButton("+1 mnt") { Engine.adjust(c, 1) }
+        }
         Spacer(Modifier.weight(1f))
 
         // Progres per tahap, bukan daftar semua langkah.
@@ -338,4 +382,12 @@ private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean,
             TextButton({ Engine.stop(c) }) { Text("Berhenti", color = Color.Gray) }
         }
     }
+}
+
+@Composable
+private fun AdjustButton(label: String, onClick: () -> Unit) {
+    Button(
+        onClick, Modifier.width(112.dp).height(52.dp), shape = RoundedCornerShape(26.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ocean)
+    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }

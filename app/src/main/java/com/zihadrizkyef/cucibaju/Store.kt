@@ -8,15 +8,21 @@ data class Step(val title: String, val minutes: Int, val group: String)
 
 /** Rencana cuci + status proses yang sedang berjalan, disimpan di SharedPreferences. */
 object Store {
+    const val FILL = "Isi air"
+    const val DRAIN = "Buang air"
+    const val DEFAULT_FILL = 4
+    const val DEFAULT_DRAIN = 15
+
     val defaultPlan = listOf(
-        Step("Isi air", 5, "Cuci"),
+        Step(FILL, DEFAULT_FILL, "Cuci"),
         Step("Cuci", 15, "Cuci"),
-        Step("Buang air", 3, "Cuci"),
-        Step("Isi air", 5, "Bilas"),
+        Step(DRAIN, DEFAULT_DRAIN, "Cuci"),
+        Step(FILL, DEFAULT_FILL, "Bilas"),
         Step("Bilas", 5, "Bilas"),
-        Step("Buang air", 3, "Bilas"),
-        Step("Isi air", 5, "Pewangi"),
+        Step(DRAIN, DEFAULT_DRAIN, "Bilas"),
+        Step(FILL, DEFAULT_FILL, "Pewangi"),
         Step("Pewangi", 5, "Pewangi"),
+        Step(DRAIN, DEFAULT_DRAIN, "Pewangi"),
         Step("Kering 1", 5, "Kering"),
         Step("Kering 2", 5, "Kering"),
     )
@@ -40,7 +46,28 @@ object Store {
 
     private fun prefs(c: Context) = c.getSharedPreferences("cucibaju", Context.MODE_PRIVATE)
 
-    fun plan(c: Context): List<Step> = prefs(c).getString("plan", null)?.let(::decode) ?: defaultPlan
+    fun plan(c: Context): List<Step> {
+        val p = prefs(c)
+        var plan = p.getString("plan", null)?.let(::decode) ?: defaultPlan
+        if (!p.contains("v")) {
+            // Rencana v1.1 belum punya buang air di tahap Pewangi.
+            val last = plan.indexOfLast { it.group == "Pewangi" }
+            if (last >= 0 && plan.none { it.group == "Pewangi" && it.title == DRAIN }) {
+                plan = plan.toMutableList().apply { add(last + 1, Step(DRAIN, DEFAULT_DRAIN, "Pewangi")) }
+            }
+            p.edit().putString("plan", encode(plan)).putInt("v", 2).apply()
+        }
+        return plan.map { withWater(c, it) }
+    }
+
+    fun isWater(step: Step) = step.title == FILL || step.title == DRAIN
+
+    /** Isi air dan buang air sama lamanya di semua tahap, jadi menitnya diambil dari satu tempat. */
+    fun withWater(c: Context, step: Step) = when (step.title) {
+        FILL -> step.copy(minutes = c.fill)
+        DRAIN -> step.copy(minutes = c.drain)
+        else -> step
+    }
 
     fun savePlan(c: Context, plan: List<Step>) = prefs(c).edit().putString("plan", encode(plan)).apply()
 
@@ -63,6 +90,14 @@ object Store {
             Step(oldNames[title] ?: title, o.getInt("m"), group)
         }
     }
+
+    var Context.fill: Int
+        get() = prefs(this).getInt("fill", DEFAULT_FILL)
+        set(v) = prefs(this).edit().putInt("fill", v).apply()
+
+    var Context.drain: Int
+        get() = prefs(this).getInt("drain", DEFAULT_DRAIN)
+        set(v) = prefs(this).edit().putInt("drain", v).apply()
 
     /** URI nada alarm pilihan pengguna; null = nada alarm bawaan HP. */
     var Context.sound: String?

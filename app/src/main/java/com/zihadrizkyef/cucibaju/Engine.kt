@@ -74,6 +74,27 @@ object Engine {
         startStep(c, i + 1)
     }
 
+    /** Kalibrasi cepat: ±1 menit untuk timer yang sedang jalan; rencana tersimpan tidak berubah. */
+    fun adjust(c: Context, delta: Int) {
+        val i = c.index
+        if (i < 0 || (c.ringing && delta < 0)) return
+        val plan = c.runPlan.toMutableList()
+        val step = plan.getOrNull(i) ?: return
+        plan[i] = step.copy(minutes = (step.minutes + delta).coerceAtLeast(1))
+        c.runPlan = plan
+        val now = System.currentTimeMillis()
+        // Saat alarm sudah bunyi, +1 berarti hitung mundur lagi 1 menit dari sekarang.
+        c.endAt = if (c.ringing) now + 60_000L else (c.endAt + delta * 60_000L).coerceAtLeast(now)
+        c.ringing = false
+        c.silenced = false
+        notifier(c).cancel(NOTIF_ID) // hentikan bunyi kalau sedang alarm
+        if (c.endAt <= now) onFire(c)
+        else {
+            schedule(c, c.endAt)
+            showRunning(c)
+        }
+    }
+
     fun stop(c: Context) {
         c.index = -1
         c.ringing = false
@@ -98,7 +119,7 @@ object Engine {
         cancelAlarm(c)
         ensureChannels(c)
         val n = NotificationCompat.Builder(c, alarmChannel(c))
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Selesai 🎉")
             .setContentText("Waktunya jemur")
             .setContentIntent(openApp(c))
@@ -112,7 +133,7 @@ object Engine {
         val plan = c.runPlan
         val i = c.index
         val n = NotificationCompat.Builder(c, CH_RUN)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("${i + 1}/${plan.size}  ${plan[i].title}")
             .setWhen(c.endAt)
             .setShowWhen(true)
@@ -135,7 +156,7 @@ object Engine {
         else "Langkah terakhir"
         val open = openApp(c)
         val n = NotificationCompat.Builder(c, alarmChannel(c))
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Selesai: ${plan[i].title}")
             .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -156,7 +177,7 @@ object Engine {
         val i = c.index
         val nextStep = plan.getOrNull(i + 1)
         val n = NotificationCompat.Builder(c, CH_RUN)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Selesai: ${plan[i].title}")
             .setContentText(if (nextStep != null) "Lanjut: ${nextStep.title}" else "Langkah terakhir")
             .setOngoing(true)
