@@ -107,7 +107,7 @@ private fun emojiFor(title: String): String {
     val t = title.lowercase()
     return when {
         t == "cuci" -> "🌀"
-        t == "bilas" -> "🫧"
+        t == "bilas" -> "💦"
         t == "pewangi" -> "🌸"
         "buang" in t -> "🚰"
         "putar" in t || "tuas" in t -> "🌀"
@@ -179,7 +179,7 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Cuci Baju 🫧", "${plan.sumOf { it.minutes }} mnt")
+        Header("Cuci Baju 🧺", "${plan.sumOf { it.minutes }} mnt")
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
