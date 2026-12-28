@@ -99,7 +99,7 @@ object Store {
         get() = prefs(this).getInt("drain", DEFAULT_DRAIN)
         set(v) = prefs(this).edit().putInt("drain", v).apply()
 
-    /** URI nada alarm pilihan pengguna; null = nada alarm bawaan HP. */
+    /** URI nada notifikasi pilihan pengguna; null = nada notifikasi bawaan HP. */
     var Context.sound: String?
         get() = prefs(this).getString("sound", null)
         set(v) = prefs(this).edit().putString("sound", v).apply()
@@ -114,15 +114,10 @@ object Store {
         get() = prefs(this).getLong("endAt", 0L)
         set(v) = prefs(this).edit().putLong("endAt", v).apply()
 
-    /** True kalau timer sudah habis dan alarm berbunyi menunggu dikonfirmasi. */
+    /** True kalau timer sudah habis dan menunggu dilanjutkan lewat layar app. */
     var Context.ringing: Boolean
         get() = prefs(this).getBoolean("ringing", false)
         set(v) = prefs(this).edit().putBoolean("ringing", v).apply()
-
-    /** True kalau alarm sudah dimatikan tapi belum lanjut ke langkah berikutnya. */
-    var Context.silenced: Boolean
-        get() = prefs(this).getBoolean("silenced", false)
-        set(v) = prefs(this).edit().putBoolean("silenced", v).apply()
 
     /** Salinan rencana yang dibekukan saat proses dimulai, supaya edit tidak mengacaukan proses berjalan. */
     var Context.runPlan: List<Step>

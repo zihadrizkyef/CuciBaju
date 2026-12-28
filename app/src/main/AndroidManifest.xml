@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- App timer: izin alarm tepat waktu diberikan otomatis saat install (Android 13+). -->
@@ -21,24 +20,20 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- Alarm timer, tombol di notifikasi, dan pemulihan setelah reboot. -->
+        <!-- Timer, tombol di notifikasi, dan pemulihan setelah reboot. -->
         <receiver
             android:name=".CuciReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.zihadrizkyef.cucibaju.FIRE" />
-                <action android:name="com.zihadrizkyef.cucibaju.NEXT" />
                 <action android:name="com.zihadrizkyef.cucibaju.STOP" />
-                <action android:name="com.zihadrizkyef.cucibaju.SILENCE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>

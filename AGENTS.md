@@ -19,7 +19,7 @@ App Android (Kotlin + Compose) pengingat langkah mencuci untuk mesin cuci 2 tabu
 - Selama belum dimatikan atau dilanjutkan, alarm mengingatkan ulang tiap 1 menit.
 
 ## Hal yang mudah rusak
-- Alarm butuh `USE_EXACT_ALARM` (API 33+) / `SCHEDULE_EXACT_ALARM` (API 31-32). Tanpa itu app crash saat mulai.
+- Timer tepat waktu butuh `USE_EXACT_ALARM` (API 33+) / `SCHEDULE_EXACT_ALARM` (API 31-32). Tanpa itu app crash saat mulai.
 - Data tersimpan pengguna harus tetap terbaca. Kalau format `Step` atau nama bawaan berubah, sesuaikan `decode` / `oldNames` di `Store.kt`.
 - Aksi receiver baru harus didaftarkan juga di `AndroidManifest.xml`.
 
@@ -27,7 +27,7 @@ App Android (Kotlin + Compose) pengingat langkah mencuci untuk mesin cuci 2 tabu
 ```
 ./gradlew assembleDebug
 ```
-Belum ada unit test. Tes manual: set satu langkah 1 menit, mulai, swipe app dari recents, pastikan alarm bunyi, lalu coba "Matikan" dan "Lanjut".
+Belum ada unit test. Tes manual: set satu langkah 1 menit, mulai, swipe app dari recents, pastikan notifikasi muncul dan bunyi, ketuk notifikasi (harus membuka app), lalu coba "Lanjut" di layar app.
 
 ## Git
 Setiap perubahan selalu langsung di-commit dan di-push, tanpa menunggu diminta.

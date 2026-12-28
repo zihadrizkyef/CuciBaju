@@ -78,7 +78,6 @@ import com.zihadrizkyef.cucibaju.Store.fill
 import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
-import com.zihadrizkyef.cucibaju.Store.silenced
 import com.zihadrizkyef.cucibaju.Store.sound
 import kotlinx.coroutines.delay
 
@@ -119,15 +118,14 @@ private fun emojiFor(title: String): String {
 
 @Composable
 private fun App(c: Context) {
-    // Status proses dibaca ulang tiap setengah detik; alarm/tombol notifikasi mengubahnya dari luar activity.
+    // Status proses dibaca ulang tiap setengah detik; timer/notifikasi mengubahnya dari luar activity.
     var index by remember { mutableIntStateOf(c.index) }
     var ringing by remember { mutableStateOf(c.ringing) }
     var endAt by remember { mutableLongStateOf(c.endAt) }
-    var silenced by remember { mutableStateOf(c.silenced) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            index = c.index; ringing = c.ringing; endAt = c.endAt; silenced = c.silenced
+            index = c.index; ringing = c.ringing; endAt = c.endAt
             now = System.currentTimeMillis()
             delay(500)
         }
@@ -137,7 +135,7 @@ private fun App(c: Context) {
     LaunchedEffect(Unit) { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     Box(Modifier.fillMaxSize().background(Foam)) {
-        if (index < 0) Setup(c) else Running(c, index, ringing, silenced, endAt, now)
+        if (index < 0) Setup(c) else Running(c, index, ringing, endAt, now)
     }
 }
 
@@ -173,7 +171,7 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
         @Suppress("DEPRECATION")
         val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
         if (uri != null) { // null = batal
-            c.sound = uri.takeIf { it != Settings.System.DEFAULT_ALARM_ALERT_URI }?.toString()
+            c.sound = uri.takeIf { it != Settings.System.DEFAULT_NOTIFICATION_URI }?.toString()
             soundName = soundName(c)
         }
     }
@@ -233,9 +231,9 @@ private fun androidx.compose.foundation.layout.BoxScope.Setup(c: Context) {
                     TextButton({
                         pickSound.launch(
                             Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
                                 .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, Settings.System.DEFAULT_ALARM_ALERT_URI)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, Settings.System.DEFAULT_NOTIFICATION_URI)
                                 .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Engine.soundUri(c))
                         )
                     }, Modifier.weight(1f, fill = false)) { Text("🔔 $soundName", color = Ocean, maxLines = 1) }
@@ -297,7 +295,7 @@ private fun Pill(label: String, color: Color = Ocean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean, endAt: Long, now: Long) {
+private fun Running(c: Context, index: Int, ringing: Boolean, endAt: Long, now: Long) {
     val plan = c.runPlan
     val step = plan.getOrNull(index) ?: return
     val total = step.minutes * 60_000L
@@ -306,7 +304,7 @@ private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean,
     val accent = if (ringing) Alarm else Aqua
 
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        1f, if (ringing && !silenced) 0.35f else 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "a"
+        1f, if (ringing) 0.35f else 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "a"
     )
 
     val groups = plan.map { it.group }.distinct()
@@ -365,10 +363,6 @@ private fun Running(c: Context, index: Int, ringing: Boolean, silenced: Boolean,
 
         Column(Modifier.navigationBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (ringing) {
-                if (!silenced) Button(
-                    { Engine.silence(c) }, Modifier.fillMaxWidth().padding(bottom = 10.dp).height(68.dp), shape = RoundedCornerShape(34.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Alarm)
-                ) { Text("Matikan alarm", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                 Button(
                     { Engine.next(c) }, Modifier.fillMaxWidth().height(68.dp), shape = RoundedCornerShape(34.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Go)

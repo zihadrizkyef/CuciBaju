@@ -1,7 +1,6 @@
 package com.zihadrizkyef.cucibaju
 
 import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,24 +14,19 @@ import com.zihadrizkyef.cucibaju.Store.endAt
 import com.zihadrizkyef.cucibaju.Store.index
 import com.zihadrizkyef.cucibaju.Store.ringing
 import com.zihadrizkyef.cucibaju.Store.runPlan
-import com.zihadrizkyef.cucibaju.Store.silenced
 import com.zihadrizkyef.cucibaju.Store.sound
 
 /**
- * Mesin proses cuci. Semua alarm memakai setAlarmClock: tetap bunyi tepat waktu
- * walau app di-minimize, layar mati, atau HP dalam Doze.
+ * Mesin proses cuci. Timer memakai setAlarmClock supaya notifikasi tetap
+ * muncul tepat waktu walau app di-minimize, layar mati, atau HP dalam Doze.
  */
 object Engine {
     const val ACTION_FIRE = "com.zihadrizkyef.cucibaju.FIRE"
-    const val ACTION_NEXT = "com.zihadrizkyef.cucibaju.NEXT"
     const val ACTION_STOP = "com.zihadrizkyef.cucibaju.STOP"
-
-    const val ACTION_SILENCE = "com.zihadrizkyef.cucibaju.SILENCE"
 
     private const val CH_ALARM = "alarm"
     private const val CH_RUN = "run"
     private const val NOTIF_ID = 1
-    private const val NAG_MS = 60_000L
 
     fun start(c: Context, from: Int = 0) {
         c.runPlan = Store.plan(c)
@@ -44,28 +38,18 @@ object Engine {
         if (i >= plan.size) return finish(c)
         c.index = i
         c.ringing = false
-        c.silenced = false
         c.endAt = System.currentTimeMillis() + plan[i].minutes * 60_000L
         schedule(c, c.endAt)
         showRunning(c)
     }
 
-    /** Timer habis, atau pengingat ulang selagi belum dikonfirmasi. */
+    /** Timer habis: notifikasi biasa, bunyi sekali. Lanjut lewat layar app. */
     fun onFire(c: Context) {
         val i = c.index
-        if (i < 0 || c.silenced) return
+        if (i < 0) return
         if (!c.ringing && System.currentTimeMillis() < c.endAt - 1000) return // alarm basi
         c.ringing = true
-        schedule(c, System.currentTimeMillis() + NAG_MS)
         showRinging(c)
-    }
-
-    /** Matikan bunyi tanpa pindah langkah; tombol Lanjut tetap ada di notifikasi senyap. */
-    fun silence(c: Context) {
-        if (c.index < 0 || !c.ringing) return
-        c.silenced = true
-        cancelAlarm(c)
-        showWaiting(c)
     }
 
     fun next(c: Context) {
@@ -83,11 +67,10 @@ object Engine {
         plan[i] = step.copy(minutes = (step.minutes + delta).coerceAtLeast(1))
         c.runPlan = plan
         val now = System.currentTimeMillis()
-        // Saat alarm sudah bunyi, +1 berarti hitung mundur lagi 1 menit dari sekarang.
+        // Saat waktu sudah habis, +1 berarti hitung mundur lagi 1 menit dari sekarang.
         c.endAt = if (c.ringing) now + 60_000L else (c.endAt + delta * 60_000L).coerceAtLeast(now)
         c.ringing = false
-        c.silenced = false
-        notifier(c).cancel(NOTIF_ID) // hentikan bunyi kalau sedang alarm
+        notifier(c).cancel(NOTIF_ID)
         if (c.endAt <= now) onFire(c)
         else {
             schedule(c, c.endAt)
@@ -105,8 +88,7 @@ object Engine {
     /** Dipanggil setelah reboot: alarm hilang, jadi jadwalkan ulang dari status tersimpan. */
     fun restore(c: Context) {
         if (c.index < 0) return
-        if (c.ringing && c.silenced) showWaiting(c)
-        else if (c.ringing || c.endAt <= System.currentTimeMillis()) onFire(c)
+        if (c.ringing || c.endAt <= System.currentTimeMillis()) onFire(c)
         else {
             schedule(c, c.endAt)
             showRunning(c)
@@ -118,7 +100,7 @@ object Engine {
         c.ringing = false
         cancelAlarm(c)
         ensureChannels(c)
-        val n = NotificationCompat.Builder(c, alarmChannel(c))
+        val n = NotificationCompat.Builder(c, notifChannel(c))
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Selesai 🎉")
             .setContentText("Waktunya jemur")
@@ -152,64 +134,37 @@ object Engine {
         val plan = c.runPlan
         val i = c.index
         val nextStep = plan.getOrNull(i + 1)
-        val text = if (nextStep != null) "Lanjut: ${nextStep.title}"
-        else "Langkah terakhir"
-        val open = openApp(c)
-        val n = NotificationCompat.Builder(c, alarmChannel(c))
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Selesai: ${plan[i].title}")
-            .setContentText(text)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setOngoing(true)
-            .setContentIntent(open)
-            .setFullScreenIntent(open, true)
-            .addAction(0, "Matikan", broadcast(c, ACTION_SILENCE, 3))
-            .addAction(0, if (nextStep != null) "Lanjut" else "Selesai", broadcast(c, ACTION_NEXT, 1))
-            .build()
-        n.flags = n.flags or Notification.FLAG_INSISTENT // suara berulang sampai dikonfirmasi
-        notifier(c).notify(NOTIF_ID, n)
-    }
-
-    private fun showWaiting(c: Context) {
-        ensureChannels(c)
-        val plan = c.runPlan
-        val i = c.index
-        val nextStep = plan.getOrNull(i + 1)
-        val n = NotificationCompat.Builder(c, CH_RUN)
+        val n = NotificationCompat.Builder(c, notifChannel(c))
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Selesai: ${plan[i].title}")
             .setContentText(if (nextStep != null) "Lanjut: ${nextStep.title}" else "Langkah terakhir")
-            .setOngoing(true)
             .setContentIntent(openApp(c))
-            .addAction(0, if (nextStep != null) "Lanjut" else "Selesai", broadcast(c, ACTION_NEXT, 1))
+            .setAutoCancel(true)
             .build()
-        notifier(c).cancel(NOTIF_ID) // hentikan dulu bunyi notifikasi alarm
         notifier(c).notify(NOTIF_ID, n)
     }
 
     /** Suara channel tidak bisa diubah setelah dibuat, jadi tiap nada punya channel sendiri. */
-    private fun alarmChannel(c: Context) = c.sound?.let { "$CH_ALARM:$it" } ?: CH_ALARM
+    private fun notifChannel(c: Context) = c.sound?.let { "$CH_ALARM:$it" } ?: CH_ALARM
 
-    fun soundUri(c: Context): Uri = c.sound?.let(Uri::parse) ?: Settings.System.DEFAULT_ALARM_ALERT_URI
+    fun soundUri(c: Context): Uri = c.sound?.let(Uri::parse) ?: Settings.System.DEFAULT_NOTIFICATION_URI
 
     private fun ensureChannels(c: Context) {
         val nm = notifier(c)
-        val id = alarmChannel(c)
+        val id = notifChannel(c)
         // Buang channel nada lama supaya tidak menumpuk di pengaturan HP.
         nm.notificationChannels
             .filter { it.id != id && (it.id == CH_ALARM || it.id.startsWith("$CH_ALARM:")) }
             .forEach { nm.deleteNotificationChannel(it.id) }
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         nm.createNotificationChannel(
-            NotificationChannel(id, "Alarm langkah cuci", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(id, "Notifikasi langkah cuci", NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(soundUri(c), attrs)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 600, 400, 600)
-                setBypassDnd(true)
             }
         )
         nm.createNotificationChannel(
